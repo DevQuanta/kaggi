@@ -1,3 +1,4 @@
+use crate::ingest::clean::clean_text;
 use serde::{Deserialize, Serialize};
 use std::{
     collections::{HashMap, HashSet},
@@ -76,5 +77,7 @@ impl ExportMessage {
                     .collect::<Vec<&str>>()
                     .join("\n")
             })
+            .map(|text| clean_text(&text))
+            .filter(|text| !text.is_empty())
     }
 }

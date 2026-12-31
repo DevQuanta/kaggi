@@ -1,4 +1,5 @@
 use tantivy::collector::TopDocs;
+use std::collections::HashMap;
 use tantivy::query::QueryParser;
 use tantivy::snippet::SnippetGenerator;
 use tantivy::{Index, TantivyDocument, schema::Value};
@@ -14,7 +15,14 @@ pub struct SearchHit {
     pub created_at: Option<f64>,
 }
 
-pub fn search(index: &Index, query_text: &str, limit: usize) -> anyhow::Result<Vec<SearchHit>> {
+pub struct ConversationHit {
+    pub conversation_id: String,
+    pub title: String,
+    pub score: f32,
+    pub matches: Vec<SearchHit>,
+}
+
+pub fn search(index: &Index, query_text: &str, limit: usize) -> anyhow::Result<Vec<ConversationHit>> {
     let reader = index.reader()?;
     let searcher = reader.searcher();
     let title = index.schema().get_field("title")?;
@@ -24,9 +32,19 @@ pub fn search(index: &Index, query_text: &str, limit: usize) -> anyhow::Result<V
     let created_at = index.schema().get_field("created_at")?;
     let role = index.schema().get_field("role")?;
 
-    let parser = QueryParser::for_index(index, vec![title, content]);
+    let mut parser = QueryParser::for_index(index, vec![title, content]);
+    parser.set_field_fuzzy(title, false, 1, true);
+    parser.set_field_fuzzy(content, false, 1, true);
     let query = parser.parse_query(query_text)?;
-    let results = searcher.search(&query, &TopDocs::with_limit(limit).order_by_score())?;
+    use tantivy::collector::{Count, TopDocs};
+
+    let count = searcher.search(&query, &Count)?;
+
+    if count == 0 {
+        return Ok(Vec::new());
+    }
+
+    let results = searcher.search(&query, &TopDocs::with_limit(count).order_by_score())?;
     let mut search_hits: Vec<SearchHit> = Vec::new();
 
     let mut generator = SnippetGenerator::create(&searcher, &query, content)?;
@@ -77,5 +95,26 @@ pub fn search(index: &Index, query_text: &str, limit: usize) -> anyhow::Result<V
         })
     }
 
-    Ok(search_hits)
+    let mut grouped: HashMap<String, ConversationHit> = HashMap::new();
+
+    for hit in search_hits {
+        let group = grouped
+            .entry(hit.conversation_id.clone())
+            .or_insert_with(|| ConversationHit {
+                conversation_id: hit.conversation_id.clone(),
+                title: hit.title.clone(),
+                score: hit.score,
+                matches: Vec::new(),
+            });
+
+        group.score = group.score.max(hit.score);
+        group.matches.push(hit);
+    }
+
+    let mut conversations: Vec<ConversationHit> = grouped.into_values().collect();
+
+    conversations.sort_by(|a, b| b.score.total_cmp(&a.score));
+
+    Ok(conversations)
 }
+

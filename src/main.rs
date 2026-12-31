@@ -1,6 +1,7 @@
 mod index;
 mod ingest;
 mod search;
+mod output;
 
 use anyhow::Result;
 
@@ -20,13 +21,13 @@ struct Args {
 enum command {
     import {
         archive: PathBuf,
-        #[arg(default_value = "/tmp/loreterm/index")]
+        #[arg(long, default_value = "/tmp/loreterm/index")]
         index: PathBuf,
     },
 
     search {
         query: String,
-        #[arg(default_value = "/tmp/loreterm/index")]
+        #[arg(long, default_value = "/tmp/loreterm/index")]
         index: PathBuf,
     },
 }
@@ -40,7 +41,8 @@ fn main() -> Result<()> {
         },
         command::search { index, query } => {
             let index = tantivy::Index::open_in_dir(index)?;
-            search::search(&index, &query, 10)?;
+            let hits = search::search(&index, &query, 10)?;
+            output::print_results(&hits);
         }
     }
 

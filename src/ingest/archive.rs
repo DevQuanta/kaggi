@@ -56,8 +56,8 @@ mod tests {
 
     #[test]
     fn test_import_archive() {
-        let openai_zip = Path::new("/Users/ikigai/Downloads/openai.zip");
-        let index_path = Path::new("/tmp/loreterm-index");
+        let openai_zip = Path::new("");
+        let index_path = Path::new("");
         import_archive(openai_zip, index_path);
     }
 }
